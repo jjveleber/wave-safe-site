@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wave Safe</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <div id="canvas-container" aria-label="Interactive 3D WebGL Ocean Wave Visualization"></div>
+  <div id="no-data-label" class="no-data-label">No data</div>
+  <div id="webgl-error" class="webgl-error">
+    <div>
+      <h2>WebGL Unavailable</h2>
+      <p style="margin-top:8px; color:#93b4cc;">Your browser could not initialize a 3D WebGL context. Please try enabling hardware acceleration or opening in a WebGL-capable browser.</p>
+    </div>
+  </div>
+
+  <div class="hud">
+    <!-- Top Bar -->
+    <header class="top-bar pointer-auto">
+      <div class="brand-card">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#031524" stroke-width="2.4" stroke-linecap="round">
+            <path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0" />
+            <path d="M2 17c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0" />
+            <path d="M2 7c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Wave Safe</div>
+          <div class="brand-sub" id="location-subtitle">48° 28.400' N, 124° 47.304' W</div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <div class="safety-badge nodata" id="safety-badge" title="Vessel safety rating based on forecast wave height, steepness, breaking risk, and boat size">
+          <span id="safety-badge-text">LOADING</span>
+        </div>
+        <div class="safety-badge hour-badge" id="hour-badge" style="display:none" title="Level at the boat's position for the hour on the slider (heading = leg bearing)">
+          <span id="hour-badge-text"></span>
+        </div>
+
+        <div class="badge" id="status-badge" title="Prediction data source status">
+          <span class="status-dot loading" id="status-dot"></span>
+          <span id="status-text">Connecting to forecast…</span>
+        </div>
+
+        <div class="toggle-group" role="group" aria-label="Height units">
+          <button id="unit-ft" class="active" type="button">ft</button>
+          <button id="unit-m" type="button">m</button>
+        </div>
+
+        <button id="open-map-top" class="pill-btn" type="button" title="Pick coordinates on interactive map">Map</button>
+        <button id="toggle-stick" class="pill-btn active" type="button" title="Show or hide measure stick">Stick</button>
+        <button id="toggle-wire" class="pill-btn" type="button" title="Toggle WebGL mesh wireframe">Mesh</button>
+        <div class="toggle-group" role="group" aria-label="Boat heading relative to waves">
+          <button id="view-bow" class="active" type="button" title="Up-sea / head sea (bow into wave)">Up-Sea</button>
+          <button id="view-stern" type="button" title="Down-sea / following sea (stern to wave)">Down-Sea</button>
+          <button id="view-port" type="button" title="Side sea (waves on port beam)">Port Beam</button>
+          <button id="view-stbd" type="button" title="Side sea (waves on starboard beam)">Stbd Beam</button>
+        </div>
+        <button id="reset-cam" class="pill-btn" type="button" title="Reset 3D camera view">Reset</button>
+        <button id="toggle-panel" class="pill-btn" type="button" title="Show or hide controls">Controls</button>
+      </div>
+    </header>
+
+    <!-- Middle Row -->
+    <div class="mid-row">
+      <aside class="side-panel pointer-auto" id="side-panel">
+        <div>
+          <div class="section-label">
+            <span>Location (Decimal Minutes)</span>
+            <button type="button" class="map-trigger-btn" id="open-map-panel">Map Picker</button>
+          </div>
+          <div class="coord-row">
+            <span class="coord-tag">LAT</span>
+            <input id="lat-deg" type="number" min="0" max="89" step="1" value="48" aria-label="Latitude degrees" />
+            <input id="lat-min" type="number" min="0" max="59.9999" step="0.001" value="28.400" aria-label="Latitude decimal minutes" />
+            <select id="lat-dir" aria-label="Latitude hemisphere">
+              <option value="N" selected>N</option>
+              <option value="S">S</option>
+            </select>
+          </div>
+          <div class="coord-row">
+            <span class="coord-tag">LON</span>
+            <input id="lon-deg" type="number" min="0" max="179" step="1" value="124" aria-label="Longitude degrees" />
+            <input id="lon-min" type="number" min="0" max="59.9999" step="0.001" value="47.304" aria-label="Longitude decimal minutes" />
+            <select id="lon-dir" aria-label="Longitude hemisphere">
+              <option value="W" selected>W</option>
+              <option value="E">E</option>
+            </select>
+          </div>
+          <div class="dd-readout">
+            <span>Decimal Deg</span>
+            <strong id="dd-display">48.4733° N, 124.7884° W</strong>
+          </div>
+          <div style="margin-top:6px;">
+            <input id="dd-paste" type="text" placeholder="Paste lat, lon (e.g. 48.4733, -124.7884)" aria-label="Quick paste decimal degrees" />
+          </div>
+        </div>
+
+        <div>
+          <div class="section-label"><span>Presets</span></div>
+          <div class="preset-row">
+            <button type="button" class="preset-btn" id="preset-default">Default Point</button>
+            <button type="button" class="preset-btn" id="preset-buoy">Buoy 46087</button>
+          </div>
+        </div>
+
+        <button type="button" class="primary-btn" id="fetch-btn">Load Forecast</button>
+
+        <div id="notice-box" class="notice-box" role="status"></div>
+
+        <div class="divider"></div>
+
+        <div>
+          <div class="section-label">
+            <span>Sea State: <span id="panel-hour-label">12:00 PM</span></span>
+            <span id="tz-label" style="color:var(--accent-teal);">LOCAL</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-card hero">
+              <div>
+                <div class="kpi-label">Significant Wave Height (Hs)</div>
+                <div class="kpi-val" id="kpi-hs">-</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="kpi-label" id="kpi-peak-label">Peak in view</div>
+                <div style="font-size:13px;font-weight:700;color:#e0f2fe;" id="kpi-peak">-</div>
+                <div class="kpi-sub" id="kpi-peak-time">-</div>
+              </div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Primary Swell</div>
+              <div class="kpi-val" id="kpi-swell">-</div>
+              <div class="kpi-sub" id="kpi-swell-meta">-</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Wind Wave</div>
+              <div class="kpi-val" id="kpi-wind">-</div>
+              <div class="kpi-sub" id="kpi-wind-meta">-</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Mean Period</div>
+              <div class="kpi-val" id="kpi-period">-</div>
+              <div class="kpi-sub" id="kpi-dir">-</div>
+            </div>
+
+            <div class="kpi-card">
+              <div class="kpi-label">Grid Cell Used</div>
+              <div class="kpi-val" style="font-size:13px;padding-top:4px;" id="kpi-grid">-</div>
+              <div class="kpi-sub" id="kpi-model">NOAA NCEP GFS</div>
+            </div>
+          </div>
+        </div>
+
+
+        <div class="break-card" id="break-card">
+          <div class="break-head">
+            <span class="kpi-label" style="color:var(--text-main);">Breaking &amp; Whitecaps</span>
+            <span class="break-pill" id="break-pill">Smooth</span>
+          </div>
+          <div class="break-metrics">
+            <span>Wind steep: <strong id="steep-wind" style="color:#fde68a;">-</strong></span>
+            <span>Swell steep: <strong id="steep-swell" style="color:#5eead4;">-</strong></span>
+          </div>
+          <div class="depth-row">
+            <label for="water-depth">Local depth (<span id="depth-unit-label">ft</span>, optional)</label>
+            <input id="water-depth" type="number" min="1" max="1000" step="1" placeholder="Deep" aria-label="Optional local water depth" />
+          </div>
+          <div class="break-metrics" id="depth-ratio-row" style="display:none;">
+            <span>Depth ratio (Hs / d)</span>
+            <strong id="depth-ratio-val" style="color:#e0f2fe;">-</strong>
+          </div>
+          <div class="break-metrics" style="border-top:1px solid rgba(114,189,232,0.14);padding-top:5px;">
+            <span>H₁/₁₀: <strong id="kpi-h10" style="color:#e0f2fe;">-</strong></span>
+            <span>Hₘₐₓ: <strong id="kpi-hmax" style="color:#fda4af;">-</strong></span>
+          </div>
+          <div id="safety-reason" style="font-size:10px;line-height:1.3;color:#cbd5e1;">
+            Evaluating vessel safety…
+          </div>
+          <div id="safety-heading" class="safety-heading" title="Verdict for the boat heading currently selected (view buttons change only this line)"></div>
+        </div>
+
+        <div class="break-card" id="vessel-card">
+          <div class="break-head">
+            <span class="kpi-label" style="color:var(--text-main);">Vessel Size (Scale Model)</span>
+            <span style="font-size:10px;font-weight:700;color:var(--accent-teal);" id="vessel-readout">26.0' × 8.5'</span>
+          </div>
+          <div class="vessel-grid">
+            <div class="vessel-field">
+              <label for="boat-length">Length (<span class="vessel-unit-lbl">ft</span>)</label>
+              <input id="boat-length" type="number" min="8" max="200" step="0.5" value="26" aria-label="Boat length" />
+            </div>
+            <div class="vessel-field">
+              <label for="boat-beam">Beam (<span class="vessel-unit-lbl">ft</span>)</label>
+              <input id="boat-beam" type="number" min="3" max="60" step="0.1" value="8.5" aria-label="Boat beam" />
+            </div>
+          </div>
+          <div class="depth-row" style="grid-template-columns: 1fr auto; margin-top:2px;">
+            <label>Align heading to</label>
+            <div class="toggle-group" role="group" aria-label="Wave alignment source" style="border-radius:8px;">
+              <button id="align-swell" class="active" type="button" style="padding:3px 9px;font-size:10px;">Swell</button>
+              <button id="align-wind" type="button" style="padding:3px 9px;font-size:10px;">Wind</button>
+            </div>
+          </div>
+          <div class="break-metrics" style="padding-top:1px;">
+            <span id="sea-aspect-label" style="color:#7dd3fc;font-weight:700;">Up-Sea (Swell on Bow)</span>
+            <span id="boat-hdg-val">HDG -</span>
+          </div>
+        </div>
+
+        <!-- Route mode hidden until it is reworked. -->
+        <div class="break-card" id="route-card" style="display:none;">
+          <div class="break-head">
+            <span class="kpi-label" style="color:var(--text-main);">Trip Route &amp; Speed</span>
+            <button type="button" class="map-trigger-btn" id="open-route-panel">Plan Route</button>
+          </div>
+          <div class="depth-row" style="grid-template-columns: 1fr 78px;">
+            <label for="boat-speed-kts">Cruise Speed (kts)</label>
+            <input id="boat-speed-kts" type="number" min="1" max="60" step="0.5" value="12" aria-label="Boat speed in knots" />
+          </div>
+          <div id="route-active-info" style="display:none;flex-direction:column;gap:5px;">
+            <div class="break-metrics">
+              <span>Distance: <strong id="route-dist-lbl" style="color:#7dd3fc;">0.0 NM</strong></span>
+              <span>Duration: <strong id="route-dur-lbl" style="color:#5eead4;">0m</strong></span>
+            </div>
+            <div class="break-metrics">
+              <span>Leg: <strong id="route-leg-lbl" style="color:#fde68a;">WP1→WP2</strong></span>
+              <span>Progress: <strong id="route-prog-lbl" style="color:#e0f2fe;">0%</strong></span>
+            </div>
+            <div class="depth-row" style="grid-template-columns: 1fr auto;">
+              <label>Track Heading</label>
+              <div class="toggle-group" role="group" aria-label="Use route bearing for boat heading" style="border-radius:8px;">
+                <button id="hdg-route" class="active" type="button" style="padding:3px 8px;font-size:10px;">Route</button>
+                <button id="hdg-sea" type="button" style="padding:3px 8px;font-size:10px;">Sea</button>
+              </div>
+            </div>
+            <button id="clear-route-btn" type="button" class="preset-btn" style="width:100%;font-size:10px;padding:4px 8px;background:rgba(251,113,133,0.12);border-color:rgba(251,113,133,0.32);color:#fecdd3;">Clear Route</button>
+          </div>
+          <div id="route-empty-hint" style="font-size:10px;color:var(--text-muted);line-height:1.3;">
+            Add 2+ waypoints on the map to move the boat along a trip as time plays.
+          </div>
+        </div>
+        <div style="font-size:10px;color:var(--text-muted);line-height:1.35;">
+          Reference buoy: NDBC 46087 (48.493°N, 124.727°W). Drag to orbit, scroll to zoom.
+        </div>
+      </aside>
+
+      <!-- Compass Overlay -->
+      <div class="compass-card pointer-auto" aria-label="Wave direction compass">
+        <svg id="compass-svg" width="88" height="88" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="44" fill="rgba(4,15,26,0.65)" stroke="rgba(114,189,232,0.3)" stroke-width="1.5" />
+          <circle cx="50" cy="50" r="30" fill="none" stroke="rgba(114,189,232,0.14)" stroke-dasharray="2 3" />
+          <text x="50" y="14" text-anchor="middle" fill="#eaf4fc" font-size="9" font-weight="700">N</text>
+          <text x="89" y="53" text-anchor="middle" fill="#93b4cc" font-size="8" font-weight="600">E</text>
+          <text x="50" y="92" text-anchor="middle" fill="#93b4cc" font-size="8" font-weight="600">S</text>
+          <text x="11" y="53" text-anchor="middle" fill="#93b4cc" font-size="8" font-weight="600">W</text>
+          <!-- Swell arrow (pointing inward from incoming direction) -->
+          <g id="arrow-swell" transform="rotate(270 50 50)">
+            <line x1="50" y1="16" x2="50" y2="50" stroke="#2dd4bf" stroke-width="3" stroke-linecap="round" />
+            <polygon points="50,50 45,39 55,39" fill="#2dd4bf" />
+          </g>
+          <!-- Wind wave arrow -->
+          <g id="arrow-wind" transform="rotate(220 50 50)">
+            <line x1="50" y1="22" x2="50" y2="50" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" />
+            <polygon points="50,50 46,41 54,41" fill="#f59e0b" />
+          </g>
+          <circle cx="50" cy="50" r="3.2" fill="#eaf4fc" />
+        </svg>
+        <div class="compass-legend">
+          <span><i class="legend-dot" style="background:#2dd4bf;"></i>Swell</span>
+          <span><i class="legend-dot" style="background:#f59e0b;"></i>Wind</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Timeline Dock -->
+    <footer class="timeline-dock pointer-auto">
+      <div class="timeline-header">
+        <div class="playback-controls">
+          <button id="play-btn" class="play-btn" type="button" aria-label="Play 7-day wave animation">
+            <svg id="play-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="6,4 20,12 6,20" />
+            </svg>
+          </button>
+          <div>
+            <div class="time-readout" id="time-readout">12:00 PM</div>
+            <div class="time-date-tag" id="time-date-tag">7-day prediction</div>
+          </div>
+          <button id="speed-btn" class="pill-btn" type="button" style="padding:4px 9px;font-size:11px;">1x</button>
+          <div class="toggle-group" role="group" aria-label="Timeline range">
+            <button id="range-week" class="active" type="button" style="padding:4px 9px;font-size:11px;" title="Show the full 7-day forecast">7 Days</button>
+            <button id="range-today" type="button" style="padding:4px 9px;font-size:11px;" title="Show today only, midnight to midnight local time">Today</button>
+          </div>
+        </div>
+
+        <div class="chart-legend">
+          <span><i class="legend-dot" style="background:#38bdf8;"></i>Total Hs</span>
+          <span><i class="legend-dot" style="background:#2dd4bf;"></i>Swell</span>
+          <span><i class="legend-dot" style="background:#f59e0b;"></i>Wind Wave</span>
+          <span style="margin-left:6px;padding-left:10px;border-left:1px solid rgba(147,180,204,0.22);">Go<i style="display:inline-block;width:28px;height:6px;border-radius:3px 0 0 3px;margin:0 4px;background:linear-gradient(to right,#10b981,#f59e0b);"></i>Caution<i style="display:inline-block;width:28px;height:6px;border-radius:0 3px 3px 0;margin:0 4px;background:linear-gradient(to right,#f59e0b,#f43f5e);"></i>Danger</span>
+        </div>
+      </div>
+
+      <div class="chart-container" id="chart-container" title="Click or drag to scrub through the 7-day forecast">
+        <svg id="wave-chart-svg" viewBox="0 0 960 72" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div id="safety-strip" class="safety-strip" title="7-day vessel safety gradient (Green = Go, Amber = Caution, Red = Danger)"></div>
+      <input id="time-slider" class="time-slider" type="range" min="0" max="167" step="0.05" value="0" aria-label="Forecast time slider" />
+      <div class="day-ticks" id="day-ticks"></div>
+    </footer>
+  </div>
+
+  <!-- Interactive Map Picker Modal -->
+  <div id="map-modal-backdrop" class="map-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
+    <div class="map-modal">
+      <div class="map-modal-header">
+        <div>
+          <div class="map-modal-title" id="map-modal-title">Pick Location on Map</div>
+          <div class="map-modal-sub">Official NOAA ENC depths, TSS lanes, buoys &amp; lights (not for navigation)</div>
+        </div>
+        <div class="map-header-actions">
+          <!-- Route pick mode hidden until route mode is reworked. -->
+          <div class="toggle-group" role="group" aria-label="Map pick mode" style="display:none;">
+            <button id="mode-point" class="active" type="button" title="Pick a single coordinate">Point</button>
+            <button id="mode-route" type="button" title="Click multiple waypoints to plan a trip">Route</button>
+          </div>
+          <div class="toggle-group" role="group" aria-label="Map layer">
+            <button id="layer-map" class="active" type="button" title="Official NOAA ENC in traditional paper chart symbology">NOAA Chart</button>
+            <button id="layer-ecdis" type="button" title="Official NOAA ENC in IHO S-52 ECDIS symbology">ECDIS</button>
+            <button id="layer-sat" type="button" title="Esri World Imagery satellite view">Satellite</button>
+          </div>
+          <button id="close-map-btn" class="icon-close-btn" type="button" aria-label="Close map picker">&times;</button>
+        </div>
+      </div>
+      <div id="picker-map" aria-label="Interactive coordinate selection map"></div>
+      <div class="map-modal-footer">
+        <div class="map-coords-preview" id="map-coords-preview">
+          48° 28.400' N, 124° 47.304' W
+          <span id="map-dd-preview">48.4733° N, 124.7884° W</span>
+        </div>
+        <div class="map-footer-btns">
+          <div class="toggle-group" role="group" aria-label="Chart detail level">
+            <button id="detail-clean" class="active" type="button" title="Reduced clutter chart view">Clean</button>
+            <button id="detail-full" type="button" title="Full NOAA ENC detail">Full</button>
+          </div>
+          <button id="map-undo-btn" class="pill-btn" type="button" style="padding:6px 10px;display:none;">Undo</button>
+          <button id="map-clear-btn" class="pill-btn" type="button" style="padding:6px 10px;display:none;">Clear</button>
+          <button id="map-buoy-btn" class="pill-btn" type="button" style="padding:6px 10px;">Buoy 46087</button>
+          <button id="map-cancel-btn" class="pill-btn" type="button" style="padding:6px 10px;">Cancel</button>
+          <button id="map-confirm-btn" class="primary-btn" type="button" style="width:auto;padding:7px 14px;">Use Location</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="site-credit">Forecast: NWS NWPS and NOAA NCEP GFS-Wave via Open-Meteo. Not for navigation. <button type="button" id="open-disclaimer" class="credit-link">Disclaimer</button> · Build <span id="build-version">da62c52 (2026-12-23 17:38 UTC)</span></div>
+  <dialog id="disclaimer-dialog" class="disclaimer-dialog" aria-labelledby="disclaimer-title">
+    <h2 id="disclaimer-title">Not for navigation or safety decisions</h2>
+    <p>Wave Safe is an experimental visualization. It is not a navigation aid. Do not use it to decide whether it is safe to go out on the water.</p>
+    <p>Forecasts come from a computer model (NOAA GFS-Wave via Open-Meteo). They can be wrong, out of date, or missing. Real conditions change quickly and can differ from the model grid, especially near shore, over bars, and in tidal currents.</p>
+    <p>The Go, Caution and Danger ratings are rough estimates from a simplified formula. They do not account for your boat's condition or loading, crew experience, tides, currents, weather changes, visibility, or local hazards. A "Go" rating does not mean it is safe.</p>
+    <p>The 3D scene exaggerates wave height so it is easier to see. It is not to scale.</p>
+    <p>Always check official sources (NOAA marine forecasts, National Weather Service warnings, U.S. Coast Guard and local notices), look at conditions yourself, and use your own judgment. You are solely responsible for your safety and your vessel. Use this site at your own risk.</p>
+    <button type="button" id="disclaimer-ok" class="primary-btn">I understand</button>
+  </dialog>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
